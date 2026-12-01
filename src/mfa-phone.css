@@ -1,6 +1,7 @@
-/* ===== Proposta 01/12/2026 · Celular opcional no passo 1 do acesso (cenários 40 e 41) =====
-   Objetivo: pedir o celular para comunicações futuras sem confundir com o envio do código,
-   que continua indo para o e-mail. */
+/* ===== Proposta 01/12/2026 · Aceite de novidades por SMS ou WhatsApp no passo 1 (cenários 40 a 43) =====
+   Figma: section "Anby (Liqi) DESKTOP - MFA com celular (proposta 01/12)".
+   O aceite começa desmarcado; o campo Celular só aparece com o aceite marcado.
+   O código de confirmação continua indo para o e-mail. */
 
 /* Dica sob o e-mail: reforça para onde vai o código. */
 .mfa-field small.mfa-hint {
@@ -9,12 +10,26 @@
 }
 .mfa-field small.mfa-hint svg { flex: none; color: #0095d9; }
 
-/* Bloco opcional separado dos campos de acesso. */
-.mfa-optional { margin: 4px 0 2px; padding-top: 16px; border-top: 1px dashed #d4d4d4; }
-.mfa-field > span em { font-style: normal; font-weight: 400; color: #666; }
+/* Bloco do aceite, separado dos dados de acesso por uma linha tracejada. */
+.mfa-optional { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 18px; padding-top: 16px; border-top: 1px dashed #d4d4d4; }
+.mfa-optional .mfa-field { margin-bottom: 0; }
 
-/* Finalidade do campo antes do input: a pessoa lê o motivo antes de digitar. */
-.mfa-field small.mfa-purpose {
-  display: block; margin: -2px 0 8px; color: #666; font-size: 12px; line-height: 17px;
+/* Aceite (Figma: Checkbox "DAT -- Team components", 16px; texto no estilo dos rótulos). */
+.mfa .mfa-consent { position: relative; display: flex; align-items: flex-start; gap: 8px; margin: 0; cursor: pointer; }
+.mfa .mfa-consent input[type="checkbox"] {
+  position: absolute; top: 0; left: 0; width: 16px; height: 16px; margin: 0; opacity: 0; cursor: pointer; appearance: none;
 }
+.mfa .mfa-checkbox {
+  flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: 1px; display: grid; place-items: center;
+  border: 1.5px solid #767676; border-radius: 3px; background: #fff; transition: background .15s, border-color .15s;
+}
+.mfa .mfa-consent:hover .mfa-checkbox { border-color: #0095d9; }
+.mfa .mfa-consent input:checked + .mfa-checkbox { border-color: #0095d9; background: #0095d9; }
+.mfa .mfa-consent input:checked + .mfa-checkbox::after {
+  content: ""; width: 8px; height: 4px; margin-top: -2px;
+  border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg);
+}
+.mfa .mfa-consent input:focus-visible + .mfa-checkbox { box-shadow: 0 0 0 3px rgba(0, 149, 217, .25); }
+.mfa .mfa-consent-text { color: #666; font-size: 13px; font-weight: 400; line-height: 18px; }
+
 .mfa-phone input { letter-spacing: .02em; }
