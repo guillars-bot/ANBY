@@ -14,6 +14,11 @@ export type MfaPreset = {
   formError?: string;
   codeError?: string;
   locked?: boolean;
+  /** Proposta 01/12: mostra o aceite de novidades por SMS/WhatsApp (e o celular, com o aceite) no passo 1. */
+  phoneField?: boolean;
+  consent?: boolean;
+  phone?: string;
+  phoneError?: string;
 };
 
 export type Scenario = {
@@ -75,6 +80,20 @@ export const SCENARIOS: Scenario[] = [
     mfa: { step: 2, name: "Maria Silva", email: mail, code: "", locked: true, codeError: "Muitas tentativas com código errado para este e-mail. Aguarde 15 minutos e peça um novo código." } },
   { id: "12", group: SCENARIO_GROUPS[1], title: "Não deu para conferir o código", kind: "mfa", when: "Sem conexão ao confirmar, ou a ANBY não conseguiu conferir o código.",
     mfa: { step: 2, name: "Maria Silva", email: mail, code: "482915", codeError: "Não consegui conferir o código agora. Tente de novo em instantes." } },
+  // Proposta 01/12/2026 (Figma "MFA com celular"): aceite de novidades e conteúdos por SMS ou WhatsApp.
+  // O celular só aparece com o aceite marcado; o código de confirmação continua indo para o e-mail.
+  { id: "40", group: SCENARIO_GROUPS[1], title: "Novo: aceite de novidades por SMS ou WhatsApp", kind: "mfa",
+    when: "Proposta: o passo 1 traz o aceite, desmarcado. Marcar mostra o campo Celular.",
+    mfa: { step: 1, name: "", email: "", phoneField: true } },
+  { id: "41", group: SCENARIO_GROUPS[1], title: "Novo: aceite marcado, celular vazio", kind: "mfa",
+    when: "Com o aceite marcado, o celular é obrigatório: Continuar fica desabilitado até preencher.",
+    mfa: { step: 1, name: "Maria Silva", email: mail, phoneField: true, consent: true } },
+  { id: "42", group: SCENARIO_GROUPS[1], title: "Novo: celular preenchido", kind: "mfa",
+    when: "Aceite marcado e celular válido: Continuar habilitado.",
+    mfa: { step: 1, name: "Maria Silva", email: mail, phone: "11912345678", phoneField: true, consent: true } },
+  { id: "43", group: SCENARIO_GROUPS[1], title: "Novo: celular incompleto", kind: "mfa",
+    when: "Celular sem DDD ou com dígitos faltando.",
+    mfa: { step: 1, name: "Maria Silva", email: mail, phone: "1191234", phoneField: true, consent: true, phoneError: "Informe o celular com DDD, como (11) 91234-5678." } },
 
   // A ANBY não respondeu
   { id: "13", group: SCENARIO_GROUPS[2], title: "A ANBY não puxou a resposta", kind: "chat", question: NTNB, actions: false,

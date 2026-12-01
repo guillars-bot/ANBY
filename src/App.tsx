@@ -223,7 +223,7 @@ function ConnectPanel() {
         <h3>🔑 Gerar o seu token</h3>
         <p>Digite o e-mail com que você acessa a ANBY Data. Se ele estiver na lista de acesso, o token chega nesse e-mail em instantes. Nos comandos abaixo, troque <code>SEU_TOKEN</code> pelo token recebido.</p>
         <form className="connect-form" onSubmit={(event) => { event.preventDefault(); if (valid) setSent(true); }}>
-          <input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setSent(false); }} placeholder="seu.nome@anbima.com.br" aria-label="E-mail de acesso" />
+          <input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setSent(false); }} placeholder="voce@empresa.com.br" aria-label="E-mail de acesso" />
           <button type="submit" disabled={!valid}>Enviar meu token</button>
         </form>
         {sent && <p className="connect-sent" role="status">Solicitação registrada. Se o e-mail estiver na lista de acesso, o token chega em instantes. (Protótipo: nenhum e-mail é enviado.)</p>}
@@ -709,6 +709,8 @@ export default function App() {
   const [logoutToast, setLogoutToast] = useState(false);
   // Botão "ir para o fim" do chat: só aparece quando o usuário rola para cima.
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  // Release 1.1: o degradê do topo só aparece depois que a conversa foi rolada (não esmaece a primeira mensagem).
+  const [scrolledDown, setScrolledDown] = useState(false);
   // Cenários de erro e exceção (protótipo): o cenário ativo controla o que a ANBY mostra.
   const [errorScenario, setErrorScenario] = useState<Scenario | null>(null);
   const [scenarioThinking, setScenarioThinking] = useState(false);
@@ -749,6 +751,8 @@ export default function App() {
   const [prefs, setPrefsState] = useState<Preferences>(loadPreferences);
   const setPrefs = (next: Preferences) => { setPrefsState(next); savePreferences(next); };
   const [newChatIds, setNewChatIds] = useState<number[]>([]);
+  // Primeira pergunta de cada chat novo: o prompt de tamanho fica preso a essa resposta.
+  const [firstQuestions, setFirstQuestions] = useState<Record<number, string>>({});
   const [promptChoices, setPromptChoices] = useState<Record<number, PromptChoice>>({});
   const [promptSeen, setPromptSeen] = useState(false);
   const [regens, setRegens] = useState<Regen[]>([]);
@@ -777,6 +781,7 @@ export default function App() {
     setRatings({});
     setDrawerOpen(false);
     setRegens([]);
+    setScrolledDown(false);
   };
 
   const askQuestion = (text: string) => {
@@ -787,6 +792,7 @@ export default function App() {
       const date = `Hoje, ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       setConversations((items) => [{ id, title: text, date, questions: 1 }, ...items]);
       setNewChatIds((ids) => [...ids, id]);
+      setFirstQuestions((items) => ({ ...items, [id]: text }));
       setActive(id);
     } else if (active !== null) {
       setConversations((items) => items.map((item) => (item.id === active ? { ...item, questions: item.questions + 1 } : item)));
@@ -942,11 +948,13 @@ export default function App() {
   };
 
   // Release 1.1: prompt de tamanho na primeira resposta de um chat novo (regra do protótipo; validar com o fornecedor).
-  const promptOpenFor = (conversationId: number | null) =>
-    conversationId !== null && newChatIds.includes(conversationId) && prefs.personalize && promptChoices[conversationId] === undefined;
+  // O prompt (e a confirmação "Combinado") só aparecem na resposta da primeira pergunta do chat novo.
+  // Nessa resposta não há "Mais direta / Mais completa": os botões aparecem a partir da próxima resposta.
+  const promptHere = (conversationId: number | null, question: string) =>
+    conversationId !== null && newChatIds.includes(conversationId) && firstQuestions[conversationId] === question;
 
-  const renderSizePrompt = (conversationId: number | null) => {
-    if (conversationId === null || !newChatIds.includes(conversationId)) return null;
+  const renderSizePrompt = (conversationId: number | null, question: string) => {
+    if (conversationId === null || !promptHere(conversationId, question)) return null;
     const choice = promptChoices[conversationId];
     if (choice === "closed") return null;
     if (choice) {
@@ -1429,7 +1437,7 @@ export default function App() {
               </div>
               {showHistorySearch && (
                 <div className={historySearch ? "history-search has-value" : "history-search"} role="search">
-                  <svg className="history-search-icon" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.75" cy="7.75" r="5.25" /><path d="m11.6 11.6 4.15 4.15" /></svg>
+                  <span className="history-search-icon" aria-hidden="true"><img src={`${A}/search-lupa.svg`} alt="" /></span>
                   <input
                     type="search"
                     value={historySearch}
@@ -1440,7 +1448,7 @@ export default function App() {
                   />
                   {historySearch && (
                     <button className="history-search-clear" onClick={() => setHistorySearch("")} aria-label="Limpar busca">
-                      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9m0-9-9 9" /></svg>
+                      <img src={`${A}/search-limpar.svg`} alt="" />
                     </button>
                   )}
                 </div>
@@ -1479,7 +1487,7 @@ export default function App() {
                   ) : (
                     <button
                       className={`${active === item.id ? "conversation active" : "conversation"} conversation-edited`}
-                      onClick={() => { setPanel(null); setEntryScenario(null); setActive(item.id); setSentQuestion(""); setResponding(false); setInterrupted(false); setDrawerOpen(false); setOpenMenuId(null); setRegens([]); }}
+                      onClick={() => { setPanel(null); setEntryScenario(null); setActive(item.id); setSentQuestion(""); setResponding(false); setInterrupted(false); setDrawerOpen(false); setOpenMenuId(null); setRegens([]); setScrolledDown(false); }}
                     >
                       <span>{item.title}</span>
                       <small className={deleteErrorId === item.id ? "delete-error" : undefined} role={deleteErrorId === item.id ? "alert" : undefined}>
@@ -1539,7 +1547,7 @@ export default function App() {
               <button className="avatar-small account-button" aria-label="Minha conta" onClick={() => { if (sidebarCollapsed) { hideTip(); setSidebarCollapsed(false); } }} {...tipProps("Minha conta", "r", sidebarCollapsed)}>{session ? initials(session.name) : "?"}</button>
               <span className="footer-text">
                 <b>{session ? session.name.trim() : "Visitante"}</b>
-                <small><button className="footer-prefs" onClick={() => openPanel("preferences")}>Preferências</button> <span aria-hidden="true">·</span> <a href="#sair" onClick={(event) => { event.preventDefault(); logout(); }}>Sair</a></small>
+                <small><button className={panel === "preferences" ? "footer-prefs is-current" : "footer-prefs"} aria-current={panel === "preferences" ? "page" : undefined} onClick={() => openPanel("preferences")}>Preferências</button> <span aria-hidden="true">·</span> <a href="#sair" onClick={(event) => { event.preventDefault(); logout(); }}>Sair</a></small>
               </span>
             </div>
           </aside>
@@ -1590,7 +1598,7 @@ export default function App() {
             )}
 
             {hasConversation && (
-              <div className="conversation-viewport has-overflow">
+              <div className={scrolledDown ? "conversation-viewport has-overflow is-scrolled" : "conversation-viewport has-overflow"}>
               <div
                 className="conversation-scroll"
                 aria-live="polite"
@@ -1598,6 +1606,7 @@ export default function App() {
                 onScroll={(event) => {
                   const el = event.currentTarget;
                   setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 80);
+                  setScrolledDown(el.scrollTop > 8);
                 }}
               >
                 {chatScenario ? (scenarioThinking
@@ -1628,8 +1637,8 @@ export default function App() {
                   <img src={`${A}/54cd1.png`} alt="ANBY" />
                   <div className="ai-content">
                     <p>{currentDialogue.answer}</p>
-                    {renderActions(0, currentDialogue.answer, currentQuestion, false, !promptOpenFor(active))}
-                    {renderSizePrompt(active)}
+                    {renderActions(0, currentDialogue.answer, currentQuestion, false, !promptHere(active, currentQuestion))}
+                    {renderSizePrompt(active, currentQuestion)}
                   </div>
                 </div>
                 {/* Release 1.1: no chat novo, a conversa mostra só a primeira pergunta e resposta (o prompt de tamanho fica por último). */}

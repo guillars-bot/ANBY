@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { MfaPreset } from "./scenarios";
 import "./mfa-legal.css";
+import "./mfa-phone.css";
 
 // Textos oficiais (documento de cenários de erro e exceção, 29/10/2026).
 const MSG = {
@@ -9,7 +10,24 @@ const MSG = {
   email: "Informe um e-mail válido, como voce@empresa.com.br.",
   codeInvalid: "Código inválido ou expirado. Confira os 6 dígitos ou peça um novo código.",
   tooManyAttempts: "Muitas tentativas com código errado para este e-mail. Aguarde 15 minutos e peça um novo código.",
+  phone: "Informe o celular com DDD, como (11) 91234-5678.",
+  phoneEmpty: "Informe o celular para receber as novidades e conteúdos.",
 };
+
+// Proposta (01/12/2026, Figma "MFA com celular"): aceite explícito de novidades e conteúdos
+// por SMS ou WhatsApp. O campo Celular só aparece com o aceite marcado e passa a ser obrigatório.
+// O código de confirmação continua indo para o e-mail; o celular não entra no fluxo do código.
+// No protótipo, aparece só nos cenários 40 a 43 (painel "Cenários de erro").
+const phoneDigits = (v: string) => v.replace(/\D/g, "").slice(0, 11);
+const formatPhone = (v: string) => {
+  const d = phoneDigits(v);
+  if (d.length <= 2) return d.length ? `(${d}` : "";
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+};
+// Celular com DDD: 11 dígitos, com 9 depois do DDD.
+const phoneOk = (v: string) => /^[1-9][1-9]9\d{8}$/.test(phoneDigits(v));
 
 // Regras de validação definidas no design (anotações "Inputs de dados pessoais").
 const nameOk = (v: string) => /^\S+(\s+\S+)+$/.test(v.trim());
@@ -51,6 +69,15 @@ function LegalNotice() {
   );
 }
 
+function MailIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1.5" y="3" width="13" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+      <path d="m2 4 6 4.6L14 4" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -58,7 +85,7 @@ type Props = {
   open: boolean;
   expired: boolean;
   onClose: () => void;
-  onVerified: (data: { name: string; email: string }) => void;
+  onVerified: (data: { name: string; email: string; phone?: string; consentAt?: string }) => void;
   /** Cenário de erro do protótipo: preenche o modal no estado do cenário. */
   preset?: MfaPreset | null;
 };
@@ -68,7 +95,10 @@ export default function MfaModal({ open, expired, onClose, onVerified, preset }:
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [touched, setTouched] = useState({ name: false, email: false });
+  const [touched, setTouched] = useState({ name: false, email: false, phone: false });
+  const [withPhone, setWithPhone] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
   const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const code = digits.join("");
@@ -78,8 +108,11 @@ export default function MfaModal({ open, expired, onClose, onVerified, preset }:
   const [resendLeft, setResendLeft] = useState(0);
   const sentEmail = useRef("");
   // Erros vindos do "servidor" (cenários): aparecem sob os campos ou sob o botão Continuar.
-  const [forced, setForced] = useState<{ name?: string; email?: string; form?: string }>({});
+  const [forced, setForced] = useState<{ name?: string; email?: string; phone?: string; form?: string }>({});
   const [forceLock, setForceLock] = useState(false);
+
+  // O campo de celular só existe nos cenários que o pedem; sair do cenário volta ao passo 1 atual.
+  useEffect(() => { setWithPhone(!!preset?.phoneField); }, [preset]);
 
   useEffect(() => {
     if (!preset) return;
@@ -87,9 +120,11 @@ export default function MfaModal({ open, expired, onClose, onVerified, preset }:
     setName(preset.name ?? "");
     setEmail(preset.email ?? "");
     sentEmail.current = preset.email ?? "";
-    setTouched({ name: !!preset.nameError, email: !!preset.emailError });
+    setTouched({ name: !!preset.nameError, email: !!preset.emailError, phone: !!preset.phoneError });
+    setPhone(formatPhone(preset.phone ?? ""));
+    setConsent(!!preset.consent);
     setDigits(Array.from({ length: 6 }, (_, i) => (preset.code ?? "")[i] ?? ""));
-    setForced({ name: preset.nameError, email: preset.emailError, form: preset.formError });
+    setForced({ name: preset.nameError, email: preset.emailError, phone: preset.phoneError, form: preset.formError });
     setError(preset.codeError ?? "");
     setForceLock(!!preset.locked);
     setAttempts(preset.locked ? MAX_ATTEMPTS : 0);
@@ -117,7 +152,15 @@ export default function MfaModal({ open, expired, onClose, onVerified, preset }:
   const emailMessage = forced.email || (touched.email && !emailOk(email) ? MSG.email : "");
   const nameError = !!nameMessage;
   const emailError = !!emailMessage;
-  const canContinue = nameOk(name) && emailOk(email) && !loading;
+  const askPhone = withPhone && consent;
+  const phoneMessage = askPhone ? forced.phone || (touched.phone && !phoneOk(phone) ? (phoneDigits(phone) ? MSG.phone : MSG.phoneEmpty) : "") : "";
+  const phoneError = !!phoneMessage;
+  const canContinue = nameOk(name) && emailOk(email) && (!askPhone || phoneOk(phone)) && !loading;
+  const toggleConsent = (checked: boolean) => {
+    setConsent(checked);
+    // Desmarcar o aceite esconde o campo e descarta o número digitado.
+    if (!checked) { setPhone(""); setTouched((t) => ({ ...t, phone: false })); setForced((f) => ({ ...f, phone: undefined })); }
+  };
   const canConfirm = code.length === 6 && !locked && !loading;
 
   const goNext = async () => {
@@ -137,7 +180,8 @@ export default function MfaModal({ open, expired, onClose, onVerified, preset }:
     await wait(900);
     setLoading(false);
     if (code === DEMO_CODE) {
-      onVerified({ name: name.trim(), email: email.trim() });
+      // Celular e aceite só são gravados depois que o código é validado, com data e hora do aceite.
+      onVerified({ name: name.trim(), email: email.trim(), ...(askPhone ? { phone: phoneDigits(phone), consentAt: new Date().toISOString() } : {}) });
       return;
     }
     // Código errado, vencido ou de e-mail sem acesso: a mensagem é a mesma de propósito.
@@ -177,19 +221,44 @@ export default function MfaModal({ open, expired, onClose, onVerified, preset }:
         {step === 1 ? (
           <form onSubmit={(event) => { event.preventDefault(); if (canContinue) void goNext(); }} noValidate>
             <h3>Dados pessoais</h3>
-            <p>Para garantir sua segurança, pedimos seu nome e e-mail. Em seguida, você receberá um código para validar o acesso.</p>
+            {withPhone
+              ? <p>Para garantir sua segurança, pedimos seu nome e e-mail. Você vai receber nesse <b>e-mail</b> um código de confirmação.</p>
+              : <p>Para garantir sua segurança, pedimos seu nome e e-mail. Em seguida, você receberá um código para validar o acesso.</p>}
             <label className="mfa-field">
               <span>Nome completo</span>
               <input value={name} onChange={(event) => { setName(event.target.value); setForced((f) => ({ ...f, name: undefined, form: undefined })); }} onBlur={() => setTouched((t) => ({ ...t, name: true }))}
-                placeholder="Digite seu nome completo" autoComplete="name" aria-invalid={nameError} className={nameError ? "invalid" : ""} autoFocus />
+                placeholder="Maria Silva" autoComplete="name" aria-invalid={nameError} className={nameError ? "invalid" : ""} autoFocus />
               {nameError && <small role="alert">{nameMessage}</small>}
             </label>
             <label className="mfa-field">
               <span>E-mail</span>
               <input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setForced((f) => ({ ...f, email: undefined, form: undefined })); }} onBlur={() => setTouched((t) => ({ ...t, email: true }))}
-                placeholder="Digite seu email" autoComplete="email" aria-invalid={emailError} className={emailError ? "invalid" : ""} />
-              {emailError && <small role="alert">{emailMessage}</small>}
+                placeholder="voce@empresa.com.br" autoComplete="email" aria-invalid={emailError} className={emailError ? "invalid" : ""}
+                aria-describedby={withPhone && !emailError ? "mfa-email-hint" : undefined} />
+              {emailError
+                ? <small role="alert">{emailMessage}</small>
+                : withPhone && <small className="mfa-hint" id="mfa-email-hint"><MailIcon /> O código de confirmação vai para este e-mail.</small>}
             </label>
+            {withPhone && (
+              <div className="mfa-optional">
+                <label className="mfa-consent">
+                  <input type="checkbox" checked={consent} onChange={(event) => toggleConsent(event.target.checked)} />
+                  <span className="mfa-checkbox" aria-hidden="true" />
+                  <span className="mfa-consent-text">Aceito receber novidades e conteúdos da ANBIMA por SMS ou WhatsApp</span>
+                </label>
+                {consent && (
+                  <label className="mfa-field mfa-phone">
+                    <span>Celular</span>
+                    <input type="tel" inputMode="tel" value={phone} autoComplete="tel-national" required
+                      onChange={(event) => { setPhone(formatPhone(event.target.value)); setForced((f) => ({ ...f, phone: undefined, form: undefined })); }}
+                      onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+                      placeholder="(11) 91234-5678" aria-invalid={phoneError} className={phoneError ? "invalid" : ""}
+                      aria-describedby={phoneError ? "mfa-phone-error" : undefined} />
+                    {phoneError && <small role="alert" id="mfa-phone-error">{phoneMessage}</small>}
+                  </label>
+                )}
+              </div>
+            )}
             <button className="mfa-primary" type="submit" disabled={!canContinue}>{loading ? <i className="mfa-spinner" aria-label="Validando" /> : "Continuar"}</button>
             {forced.form && <small className="mfa-form-error" role="alert">{forced.form}</small>}
           </form>
