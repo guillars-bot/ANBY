@@ -1,8 +1,38 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { MfaPreset } from "./scenarios";
+import "./mfa-legal.css";
+import "./mfa-phone.css";
+
+// Textos oficiais (documento de cenários de erro e exceção, 29/10/2026).
+const MSG = {
+  nameEmpty: "Informe o seu nome.",
+  nameIncomplete: "Insira o nome completo",
+  email: "Informe um e-mail válido, como voce@empresa.com.br.",
+  codeInvalid: "Código inválido ou expirado. Confira os 6 dígitos ou peça um novo código.",
+  tooManyAttempts: "Muitas tentativas com código errado para este e-mail. Aguarde 15 minutos e peça um novo código.",
+  phone: "Informe o celular com DDD, como (11) 91234-5678.",
+  phoneEmpty: "Informe o celular para receber as novidades e conteúdos.",
+};
+
+// Proposta (01/12/2026, Figma "MFA com celular"): aceite explícito de novidades e conteúdos
+// por SMS ou WhatsApp. O campo Celular só aparece com o aceite marcado e passa a ser obrigatório.
+// O código de confirmação continua indo para o e-mail; o celular não entra no fluxo do código.
+// No protótipo, aparece só nos cenários 40 a 43 (painel "Cenários de erro").
+const phoneDigits = (v: string) => v.replace(/\D/g, "").slice(0, 11);
+const formatPhone = (v: string) => {
+  const d = phoneDigits(v);
+  if (d.length <= 2) return d.length ? `(${d}` : "";
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+};
+// Celular com DDD: 11 dígitos, com 9 depois do DDD.
+const phoneOk = (v: string) => /^[1-9][1-9]9\d{8}$/.test(phoneDigits(v));
 
 // Regras de validação definidas no design (anotações "Inputs de dados pessoais").
 const nameOk = (v: string) => /^\S+(\s+\S+)+$/.test(v.trim());
-const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.com(\.[a-z]{2})?$/i.test(v.trim());
+// Aceita qualquer domínio com extensão válida (.com, .com.br, .org.br, .gov.br, .net...).
+const emailOk = (v: string) => /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i.test(v.trim());
 
 const MAX_ATTEMPTS = 5;
 const RESEND_SECONDS = 60;
@@ -12,6 +42,42 @@ const DEMO_CODE = "123456";
 const EXPIRED_CODE = "000000";
 const PORTAL_URL = "https://www.anbima.com.br/pt_br/institucional/protecao-de-dados.htm";
 
+// Aviso legal do acesso (Figma "ANBY / Gate / Legal Notice", passos 1 e 2, 19/11/2026).
+// Texto oficial: não reescrever. O último parágrafo termina com o link "portal" (ver LegalNotice).
+const LEGAL_NOTICE = [
+  "A ANBY consiste em sistema de inteligência artificial desenvolvido pela ANBIMA para auxiliar nas dúvidas relacionadas aos dados do mercado financeiro do ANBIMA Data.",
+  "Apesar de todo o esforço para assegurar a exatidão e a atualização das respostas, as informações fornecidas têm fins exclusivamente informativos, podendo conter imprecisões, omissões e/ou interpretações equivocadas.",
+  "As respostas fornecidas pela ANBY não constituem, nem devem ser interpretadas como aconselhamento, consultoria, parecer, indicação de investimento ou orientação de natureza profissional, jurídica e/ou financeira, tampouco como recomendação, conselho, indicação, sugestão, aviso ou garantia de resultado.",
+  "ANBIMA não responde por decisões, perdas ou danos decorrentes do uso das respostas e qualquer decisão de investimento ou de negócio é de responsabilidade exclusiva do usuário.",
+  "As respostas são geradas automaticamente por IA e não há garantia de disponibilidade ou continuidade e não substitui a consulta as fontes oficiais.",
+];
+
+function LegalNotice() {
+  return (
+    <aside className="mfa-legal-notice" aria-label="Aviso sobre a ANBY e o uso de dados pessoais">
+      <svg className="mfa-legal-icon" width="16" height="16" viewBox="0 0 12.8 12.8" fill="none" aria-hidden="true">
+        <path d="M5.76 3.2h1.28v1.28H5.76V3.2Zm0 2.56h1.28V9.6H5.76V5.76ZM6.4 0a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 6.4 0Zm0 11.52a5.12 5.12 0 1 1 0-10.24 5.12 5.12 0 0 1 0 10.24Z" fill="#0095D9" />
+      </svg>
+      <div className="mfa-legal-copy">
+        {LEGAL_NOTICE.map((text) => <p key={text}>{text}</p>)}
+        <p>
+          Os dados pessoais usados serão coletados e tratados em conformidade com a LGPD (Lei 13.709/18). Caso o titular dos dados pessoais deseje exercer algum de seus direitos, pode acessar nosso{" "}
+          <a href={PORTAL_URL} target="_blank" rel="noreferrer">portal</a><span className="mfa-legal-accent">.</span>
+        </p>
+      </div>
+    </aside>
+  );
+}
+
+function MailIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1.5" y="3" width="13" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+      <path d="m2 4 6 4.6L14 4" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -19,15 +85,20 @@ type Props = {
   open: boolean;
   expired: boolean;
   onClose: () => void;
-  onVerified: (data: { name: string; email: string }) => void;
+  onVerified: (data: { name: string; email: string; phone?: string; consentAt?: string }) => void;
+  /** Cenário de erro do protótipo: preenche o modal no estado do cenário. */
+  preset?: MfaPreset | null;
 };
 
-export default function MfaModal({ open, expired, onClose, onVerified }: Props) {
+export default function MfaModal({ open, expired, onClose, onVerified, preset }: Props) {
   // O estado vive no componente, que fica montado: fechar e reabrir devolve o usuário ao mesmo ponto.
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [touched, setTouched] = useState({ name: false, email: false });
+  const [touched, setTouched] = useState({ name: false, email: false, phone: false });
+  const [withPhone, setWithPhone] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
   const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const code = digits.join("");
@@ -36,6 +107,30 @@ export default function MfaModal({ open, expired, onClose, onVerified }: Props) 
   const [error, setError] = useState("");
   const [resendLeft, setResendLeft] = useState(0);
   const sentEmail = useRef("");
+  // Erros vindos do "servidor" (cenários): aparecem sob os campos ou sob o botão Continuar.
+  const [forced, setForced] = useState<{ name?: string; email?: string; phone?: string; form?: string }>({});
+  const [forceLock, setForceLock] = useState(false);
+
+  // O campo de celular só existe nos cenários que o pedem; sair do cenário volta ao passo 1 atual.
+  useEffect(() => { setWithPhone(!!preset?.phoneField); }, [preset]);
+
+  useEffect(() => {
+    if (!preset) return;
+    setStep(preset.step);
+    setName(preset.name ?? "");
+    setEmail(preset.email ?? "");
+    sentEmail.current = preset.email ?? "";
+    setTouched({ name: !!preset.nameError, email: !!preset.emailError, phone: !!preset.phoneError });
+    setPhone(formatPhone(preset.phone ?? ""));
+    setConsent(!!preset.consent);
+    setDigits(Array.from({ length: 6 }, (_, i) => (preset.code ?? "")[i] ?? ""));
+    setForced({ name: preset.nameError, email: preset.emailError, phone: preset.phoneError, form: preset.formError });
+    setError(preset.codeError ?? "");
+    setForceLock(!!preset.locked);
+    setAttempts(preset.locked ? MAX_ATTEMPTS : 0);
+    setResendLeft(preset.locked ? LOCK_SECONDS : preset.step === 2 ? RESEND_SECONDS : 0);
+    setLoading(false);
+  }, [preset]);
 
   useEffect(() => {
     if (resendLeft <= 0) return;
@@ -52,10 +147,20 @@ export default function MfaModal({ open, expired, onClose, onVerified }: Props) 
 
   if (!open) return null;
 
-  const locked = attempts >= MAX_ATTEMPTS;
-  const nameError = touched.name && !nameOk(name);
-  const emailError = touched.email && !emailOk(email);
-  const canContinue = nameOk(name) && emailOk(email) && !loading;
+  const locked = attempts >= MAX_ATTEMPTS || forceLock;
+  const nameMessage = forced.name || (touched.name && !nameOk(name) ? (name.trim() ? MSG.nameIncomplete : MSG.nameEmpty) : "");
+  const emailMessage = forced.email || (touched.email && !emailOk(email) ? MSG.email : "");
+  const nameError = !!nameMessage;
+  const emailError = !!emailMessage;
+  const askPhone = withPhone && consent;
+  const phoneMessage = askPhone ? forced.phone || (touched.phone && !phoneOk(phone) ? (phoneDigits(phone) ? MSG.phone : MSG.phoneEmpty) : "") : "";
+  const phoneError = !!phoneMessage;
+  const canContinue = nameOk(name) && emailOk(email) && (!askPhone || phoneOk(phone)) && !loading;
+  const toggleConsent = (checked: boolean) => {
+    setConsent(checked);
+    // Desmarcar o aceite esconde o campo e descarta o número digitado.
+    if (!checked) { setPhone(""); setTouched((t) => ({ ...t, phone: false })); setForced((f) => ({ ...f, phone: undefined })); }
+  };
   const canConfirm = code.length === 6 && !locked && !loading;
 
   const goNext = async () => {
@@ -75,15 +180,16 @@ export default function MfaModal({ open, expired, onClose, onVerified }: Props) 
     await wait(900);
     setLoading(false);
     if (code === DEMO_CODE) {
-      onVerified({ name: name.trim(), email: email.trim() });
+      // Celular e aceite só são gravados depois que o código é validado, com data e hora do aceite.
+      onVerified({ name: name.trim(), email: email.trim(), ...(askPhone ? { phone: phoneDigits(phone), consentAt: new Date().toISOString() } : {}) });
       return;
     }
-    if (code === EXPIRED_CODE) { setError("Token inválido. Código expirado ou já utilizado."); return; }
+    // Código errado, vencido ou de e-mail sem acesso: a mensagem é a mesma de propósito.
+    if (code === EXPIRED_CODE) { setError(MSG.codeInvalid); return; }
     const used = attempts + 1;
     setAttempts(used);
-    if (used >= MAX_ATTEMPTS) { setError("Você atingiu o limite de tentativas. Tente novamente mais tarde."); setResendLeft(LOCK_SECONDS); return; }
-    const left = MAX_ATTEMPTS - used;
-    setError(`Código incorreto. Você tem mais ${left} ${left === 1 ? "tentativa" : "tentativas"}.`);
+    if (used >= MAX_ATTEMPTS) { setError(MSG.tooManyAttempts); setResendLeft(LOCK_SECONDS); return; }
+    setError(MSG.codeInvalid);
   };
 
   const changeDigit = (index: number, value: string) => {
@@ -101,7 +207,7 @@ export default function MfaModal({ open, expired, onClose, onVerified }: Props) 
     if (event.key === "ArrowRight" && index < 5) inputs.current[index + 1]?.focus();
   };
 
-  const resend = () => { setDigits(Array(6).fill("")); setAttempts(0); setError(""); setResendLeft(RESEND_SECONDS); };
+  const resend = () => { setDigits(Array(6).fill("")); setAttempts(0); setForceLock(false); setError(""); setResendLeft(RESEND_SECONDS); };
 
   return (
     <div className="mfa-backdrop">
@@ -115,20 +221,46 @@ export default function MfaModal({ open, expired, onClose, onVerified }: Props) 
         {step === 1 ? (
           <form onSubmit={(event) => { event.preventDefault(); if (canContinue) void goNext(); }} noValidate>
             <h3>Dados pessoais</h3>
-            <p>Para garantir sua segurança, pedimos seu nome e e-mail. Em seguida, você receberá um código para validar o acesso.</p>
+            {withPhone
+              ? <p>Para garantir sua segurança, pedimos seu nome e e-mail. Você vai receber nesse <b>e-mail</b> um código de confirmação.</p>
+              : <p>Para garantir sua segurança, pedimos seu nome e e-mail. Em seguida, você receberá um código para validar o acesso.</p>}
             <label className="mfa-field">
               <span>Nome completo</span>
-              <input value={name} onChange={(event) => setName(event.target.value)} onBlur={() => setTouched((t) => ({ ...t, name: true }))}
-                placeholder="Digite seu nome completo" autoComplete="name" aria-invalid={nameError} className={nameError ? "invalid" : ""} autoFocus />
-              {nameError && <small role="alert">Insira o nome completo</small>}
+              <input value={name} onChange={(event) => { setName(event.target.value); setForced((f) => ({ ...f, name: undefined, form: undefined })); }} onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+                placeholder="Maria Silva" autoComplete="name" aria-invalid={nameError} className={nameError ? "invalid" : ""} autoFocus />
+              {nameError && <small role="alert">{nameMessage}</small>}
             </label>
             <label className="mfa-field">
               <span>E-mail</span>
-              <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} onBlur={() => setTouched((t) => ({ ...t, email: true }))}
-                placeholder="Digite seu email" autoComplete="email" aria-invalid={emailError} className={emailError ? "invalid" : ""} />
-              {emailError && <small role="alert">Insira um e-mail válido</small>}
+              <input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setForced((f) => ({ ...f, email: undefined, form: undefined })); }} onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+                placeholder="voce@empresa.com.br" autoComplete="email" aria-invalid={emailError} className={emailError ? "invalid" : ""}
+                aria-describedby={withPhone && !emailError ? "mfa-email-hint" : undefined} />
+              {emailError
+                ? <small role="alert">{emailMessage}</small>
+                : withPhone && <small className="mfa-hint" id="mfa-email-hint"><MailIcon /> O código de confirmação vai para este e-mail.</small>}
             </label>
+            {withPhone && (
+              <div className="mfa-optional">
+                <label className="mfa-consent">
+                  <input type="checkbox" checked={consent} onChange={(event) => toggleConsent(event.target.checked)} />
+                  <span className="mfa-checkbox" aria-hidden="true" />
+                  <span className="mfa-consent-text">Aceito receber novidades e conteúdos da ANBIMA por SMS ou WhatsApp</span>
+                </label>
+                {consent && (
+                  <label className="mfa-field mfa-phone">
+                    <span>Celular</span>
+                    <input type="tel" inputMode="tel" value={phone} autoComplete="tel-national" required
+                      onChange={(event) => { setPhone(formatPhone(event.target.value)); setForced((f) => ({ ...f, phone: undefined, form: undefined })); }}
+                      onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+                      placeholder="(11) 91234-5678" aria-invalid={phoneError} className={phoneError ? "invalid" : ""}
+                      aria-describedby={phoneError ? "mfa-phone-error" : undefined} />
+                    {phoneError && <small role="alert" id="mfa-phone-error">{phoneMessage}</small>}
+                  </label>
+                )}
+              </div>
+            )}
             <button className="mfa-primary" type="submit" disabled={!canContinue}>{loading ? <i className="mfa-spinner" aria-label="Validando" /> : "Continuar"}</button>
+            {forced.form && <small className="mfa-form-error" role="alert">{forced.form}</small>}
           </form>
         ) : (
           <form onSubmit={(event) => { event.preventDefault(); if (canConfirm) void confirm(); }} noValidate>
@@ -158,9 +290,8 @@ export default function MfaModal({ open, expired, onClose, onVerified }: Props) 
           </form>
         )}
 
-        <p className="mfa-legal">
-          A ANBY consiste em sistema de inteligência artificial desenvolvido pela Anbima para auxiliar nas dúvidas relacionadas à autorregulação da associação. Apesar de todo o esforço para assegurar a exatidão e a atualização das respostas, as informações fornecidas têm fins exclusivamente informativos, podendo conter imprecisões, omissões e/ou interpretações equivocadas. As respostas fornecidas pela ANBY não constituem, nem devem ser interpretadas como aconselhamento, consultoria, parecer ou orientação de natureza profissional, jurídica e/ou financeira, tampouco como recomendação, conselho, indicação, sugestão, aviso ou garantia de resultado da Anbima. Os dados pessoais usados serão coletados e tratados em conformidade com a LGPD (Lei 13.709/18). Caso o titular dos dados pessoais deseje exercer algum de seus direitos, pode acessar nosso <a href={PORTAL_URL} target="_blank" rel="noreferrer">portal</a>.
-        </p>
+        {/* Aviso legal: o mesmo nos passos 1 e 2, abaixo dos campos (Figma 19/11/2026). */}
+        <LegalNotice />
       </section>
     </div>
   );
